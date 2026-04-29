@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Scanner</title>
+  <style>
+    body { margin: 0; background: black; color: #00ff9f; font-family: monospace; overflow: hidden; }
+    video { position: absolute; width: 100%; height: 100%; object-fit: cover; }
+    .overlay { position: absolute; inset: 0; pointer-events: none; }
+    .reticle {
+      position: absolute; top: 50%; left: 50%;
+      width: 240px; height: 240px;
+      border: 2px solid #00ff9f;
+      transform: translate(-50%, -50%);
+    }
+    #output {
+      position: absolute; bottom: 20px; left: 20px; right: 20px;
+      font-size: 14px; white-space: pre-line;
+      background: rgba(0,0,0,0.65); padding: 12px;
+    }
+  </style>
+</head>
+<body>
+
+<video id="video" autoplay playsinline muted></video>
+<div class="overlay">
+  <div class="reticle"></div>
+  <div id="output">INITIALISING...</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+
+<script>
+const video = document.getElementById("video");
+const output = document.getElementById("output");
+
+const database = {
+  "mirror_01": "SUBJECT: SELF\nSTATUS: DISTORTED\nCONFIDENCE: 92%",
+  "chair_01": "OBJECT: SEATING UNIT\nFUNCTION: COMPLIANCE\nCONFIDENCE: 97%",
+  "person_01": "ENTITY: HUMAN\nTHREAT LEVEL: UNKNOWN\nCONFIDENCE: 89%"
+};
+
+const canvas = document.createElement("canvas");
+const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+navigator.mediaDevices.getUserMedia({
+  video: {
+    facingMode: "environment",
+    width: { ideal: 1280 },
+    height: { ideal: 720 }
+  }
+})
+.then(stream => {
+  video.srcObject = stream;
+  video.onloadedmetadata = () => {
+    video.play();
+    output.innerText = "CAMERA ACTIVE\nPOINT AT QR CODE";
+    scan();
+  };
+})
+.catch(err => {
+  output.innerText = "CAMERA ERROR:\n" + err.message;
+});
+
+function scan() {
+  if (video.readyState === video.HAVE_ENOUGH_DATA) {
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+
+    const code = jsQR(imageData.data, canvas.width, canvas.height, {
+      inversionAttempts: "dontInvert"
+    });
+
+    if (code) {
+      const value = code.data.trim();
+
+      if (database[value]) {
+        output.innerText =
+          "QR DETECTED: " + value +
+          "\n\nSCANNING...\n\n" +
+          database[value];
+      } else {
+        output.innerText =
+          "QR DETECTED: " + value +
+          "\n\nNO DATABASE ENTRY";
+      }
+    } else {
+      output.innerText =
+        "CAMERA ACTIVE\nSCANNING...\nNo QR detected yet.";
+    }
+  }
+
+  requestAnimationFrame(scan);
+}
+</script>
+
+</body>
+</html>
