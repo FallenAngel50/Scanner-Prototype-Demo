@@ -2,30 +2,131 @@
 <html>
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Scanner</title>
+  <title>Perception Scanner</title>
+
   <style>
-    body { margin: 0; background: black; color: #00ff9f; font-family: monospace; overflow: hidden; }
-    video { position: absolute; width: 100%; height: 100%; object-fit: cover; }
-    .overlay { position: absolute; inset: 0; pointer-events: none; }
+    body {
+      margin: 0;
+      background: black;
+      color: #00ff9f;
+      font-family: monospace;
+      overflow: hidden;
+    }
+
+    video {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      filter: grayscale(1) contrast(1.4) brightness(0.65);
+    }
+
+    .overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background:
+        linear-gradient(rgba(0,255,159,0.04) 50%, transparent 50%);
+      background-size: 100% 4px;
+    }
+
     .reticle {
-      position: absolute; top: 50%; left: 50%;
-      width: 240px; height: 240px;
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 240px;
+      height: 240px;
       border: 2px solid #00ff9f;
       transform: translate(-50%, -50%);
+      box-shadow: 0 0 18px #00ff9f;
     }
-    #output {
-      position: absolute; bottom: 20px; left: 20px; right: 20px;
-      font-size: 14px; white-space: pre-line;
-      background: rgba(0,0,0,0.65); padding: 12px;
+
+    .corner {
+      position: absolute;
+      width: 40px;
+      height: 40px;
+      border-color: #00ff9f;
+      border-style: solid;
+    }
+
+    .tl { top: -2px; left: -2px; border-width: 4px 0 0 4px; }
+    .tr { top: -2px; right: -2px; border-width: 4px 4px 0 0; }
+    .bl { bottom: -2px; left: -2px; border-width: 0 0 4px 4px; }
+    .br { bottom: -2px; right: -2px; border-width: 0 4px 4px 0; }
+
+    .panel {
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      bottom: 20px;
+      background: rgba(0, 0, 0, 0.75);
+      border: 1px solid #00ff9f;
+      padding: 14px;
+      box-shadow: 0 0 14px rgba(0,255,159,0.35);
+      font-size: 13px;
+      white-space: pre-line;
+    }
+
+    .topbar {
+      position: absolute;
+      top: 18px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      text-shadow: 0 0 8px #00ff9f;
+    }
+
+    .progress-wrap {
+      margin-top: 10px;
+      height: 8px;
+      border: 1px solid #00ff9f;
+      background: rgba(0,255,159,0.08);
+      display: none;
+    }
+
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: #00ff9f;
+      box-shadow: 0 0 12px #00ff9f;
+    }
+
+    .blink {
+      animation: blink 1s infinite;
+    }
+
+    @keyframes blink {
+      0%, 45% { opacity: 1; }
+      50%, 100% { opacity: 0.35; }
     }
   </style>
 </head>
+
 <body>
 
 <video id="video" autoplay playsinline muted></video>
+
 <div class="overlay">
-  <div class="reticle"></div>
-  <div id="output">INITIALISING...</div>
+  <div class="topbar">
+    <div>VISION ANALYSIS UNIT</div>
+    <div class="blink">ACTIVE</div>
+  </div>
+
+  <div class="reticle">
+    <div class="corner tl"></div>
+    <div class="corner tr"></div>
+    <div class="corner bl"></div>
+    <div class="corner br"></div>
+  </div>
+
+  <div class="panel">
+    <div id="output">INITIALISING VISUAL SYSTEM...</div>
+    <div class="progress-wrap" id="progressWrap">
+      <div class="progress-bar" id="progressBar"></div>
+    </div>
+  </div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
@@ -33,15 +134,35 @@
 <script>
 const video = document.getElementById("video");
 const output = document.getElementById("output");
+const progressWrap = document.getElementById("progressWrap");
+const progressBar = document.getElementById("progressBar");
 
 const database = {
-  "mirror_01": "SUBJECT: SELF\nSTATUS: DISTORTED\nCONFIDENCE: 92%",
-  "chair_01": "OBJECT: SEATING UNIT\nFUNCTION: COMPLIANCE\nCONFIDENCE: 97%",
-  "person_01": "ENTITY: HUMAN\nTHREAT LEVEL: UNKNOWN\nCONFIDENCE: 89%"
+  "mirror_01": {
+    type: "REFLECTIVE SURFACE",
+    result: "SUBJECT: SELF IMAGE\nSTATUS: DISTORTED\nINTERPRETATION: UNSTABLE"
+  },
+  "chair_01": {
+    type: "DOMESTIC OBJECT",
+    result: "OBJECT: SEATING UNIT\nFUNCTION: COMPLIANCE\nINTERPRETATION: PASSIVE SUBMISSION"
+  },
+  "person_01": {
+    type: "HUMAN ENTITY",
+    result: "ENTITY: HUMAN\nTHREAT LEVEL: UNKNOWN\nINTERPRETATION: SOCIAL VARIABLE"
+  },
+  "door_01": {
+    type: "ACCESS POINT",
+    result: "OBJECT: THRESHOLD\nFUNCTION: PERMISSION\nINTERPRETATION: CONTROLLED MOVEMENT"
+  }
 };
 
 const canvas = document.createElement("canvas");
 const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+let lastValue = null;
+let stableCount = 0;
+let isProcessing = false;
+let lastTriggered = null;
 
 navigator.mediaDevices.getUserMedia({
   video: {
@@ -54,7 +175,7 @@ navigator.mediaDevices.getUserMedia({
   video.srcObject = stream;
   video.onloadedmetadata = () => {
     video.play();
-    output.innerText = "CAMERA ACTIVE\nPOINT AT QR CODE";
+    output.innerText = "VISUAL SYSTEM ONLINE\nAWAITING TARGET...";
     scan();
   };
 })
@@ -62,8 +183,69 @@ navigator.mediaDevices.getUserMedia({
   output.innerText = "CAMERA ERROR:\n" + err.message;
 });
 
+function randomConfidence() {
+  return Math.floor(88 + Math.random() * 10);
+}
+
+function startProcessing(value) {
+  if (isProcessing || value === lastTriggered) return;
+
+  isProcessing = true;
+  lastTriggered = value;
+
+  progressWrap.style.display = "block";
+  progressBar.style.width = "0%";
+
+  output.innerText =
+    "VISUAL INPUT ACQUIRED\n" +
+    "TARGET LOCKED\n" +
+    "RUNNING CLASSIFICATION...";
+
+  let progress = 0;
+
+  const loading = setInterval(() => {
+    progress += Math.floor(8 + Math.random() * 14);
+
+    if (progress >= 100) {
+      progress = 100;
+      clearInterval(loading);
+
+      setTimeout(() => {
+        showResult(value);
+      }, 300);
+    }
+
+    progressBar.style.width = progress + "%";
+  }, 140);
+}
+
+function showResult(value) {
+  const entry = database[value];
+  const confidence = randomConfidence();
+
+  progressWrap.style.display = "none";
+
+  if (entry) {
+    output.innerText =
+      "CLASSIFICATION COMPLETE\n\n" +
+      "TYPE: " + entry.type + "\n" +
+      "CONFIDENCE: " + confidence + "%\n\n" +
+      entry.result;
+  } else {
+    output.innerText =
+      "CLASSIFICATION FAILED\n\n" +
+      "TYPE: UNREGISTERED INPUT\n" +
+      "CONFIDENCE: 12%\n\n" +
+      "INTERPRETATION: OBJECT OUTSIDE KNOWN SYSTEM";
+  }
+
+  setTimeout(() => {
+    isProcessing = false;
+  }, 1500);
+}
+
 function scan() {
-  if (video.readyState === video.HAVE_ENOUGH_DATA) {
+  if (video.readyState === video.HAVE_ENOUGH_DATA && !isProcessing) {
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
 
@@ -78,19 +260,23 @@ function scan() {
     if (code) {
       const value = code.data.trim();
 
-      if (database[value]) {
-        output.innerText =
-          "QR DETECTED: " + value +
-          "\n\nSCANNING...\n\n" +
-          database[value];
+      if (value === lastValue) {
+        stableCount++;
       } else {
-        output.innerText =
-          "QR DETECTED: " + value +
-          "\n\nNO DATABASE ENTRY";
+        stableCount = 0;
+        lastValue = value;
+      }
+
+      if (stableCount > 5) {
+        startProcessing(value);
       }
     } else {
-      output.innerText =
-        "CAMERA ACTIVE\nSCANNING...\nNo QR detected yet.";
+      stableCount = 0;
+      lastValue = null;
+
+      if (!lastTriggered) {
+        output.innerText = "VISUAL SYSTEM ONLINE\nAWAITING TARGET...";
+      }
     }
   }
 
